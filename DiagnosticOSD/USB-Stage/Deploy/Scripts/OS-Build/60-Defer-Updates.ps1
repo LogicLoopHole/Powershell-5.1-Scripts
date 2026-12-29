@@ -32,7 +32,7 @@
 
 Write-Host "`n=== Block Windows Update (Policy) ===" -ForegroundColor Cyan
 
-$TargetVersion = "23H2"
+$TargetVersion = "25H2"
 
 $HivePath = "C:\Windows\System32\config\SOFTWARE"
 $MountKey = "HKLM\OfflineSoftware"

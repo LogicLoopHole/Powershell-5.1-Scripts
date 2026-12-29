@@ -111,7 +111,7 @@ $SpecializeBlock
             <FirstLogonCommands>
                 <SynchronousCommand wcm:action="add">
                     <Order>1</Order>
-                    <CommandLine>cmd /c wmic useraccount where "name='Administrator'" set PasswordExpires=true</CommandLine>
+                    <CommandLine>cmd /c powershell Set-LocalUser -Name Administrator -PasswordNeverExpires 0</CommandLine>
                     <Description>Enable expiry on built-in Administrator (prereq that unlocks the must-change flag)</Description>
                     <RequiresUserInput>false</RequiresUserInput>
                 </SynchronousCommand>

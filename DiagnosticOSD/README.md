@@ -1,6 +1,6 @@
 # DiagnosticOSD — Project Reference
 
-*v2.0-beta — Updated 2026-07-02*
+*v2.1-beta — Updated 2026-12-29*
 
 ---
 
@@ -29,13 +29,15 @@ The **long-term goal** is a capable standalone replacement for SCCM bare-metal i
 
 Not yet validated in this build: the content-sync share workflow (`10-Sync-Content`, deliberately deferred; ships warn-and-continue with `$DevMode = $true`) and the PSADT post-OS pipeline (planned).
 
+**25H2 cutover (December 2026).** The reference image base moved from 23H2 (out of support 10-11 Nov 2026) to Windows 11 25H2 Enterprise (build 26200). Two forced code changes shipped with it, both proven on a deployed 25H2 box on 2026-12-29: the first-logon `wmic` call in `40-Write-HostnameUnattend.ps1` was replaced with the in-file `Set-LocalUser` successor (wmic is removed on 24H2+), and the `60-Defer-Updates.ps1` TargetReleaseVersion pin was set to `25H2`. The two-boot forced-password-change flow was re-proven end-to-end on the new image. A net-new 25H2 build VM (ADK 10.1.26100.9457) then produced and deployed 25H2 media end-to-end the same day.
+
 ---
 
 ## Dependency Profile
 
 | Component                | Required           | Source                             | Notes                                |
 | ------------------------ | ------------------ | ---------------------------------- | ------------------------------------ |
-| Windows ADK 23H2         | Build machine only | Microsoft (offline installer)      | Deployment Tools + WinPE add-on only |
+| Windows ADK 10.1.26100.x | Build machine only | Microsoft (offline installer)      | Deployment Tools + WinPE add-on only |
 | Windows ADK WinPE Add-on | Build machine only | Microsoft (offline installer)      | Required for WinPE build             |
 | PowerShell 5.1           | WinPE runtime      | Built into ADK WinPE               | No install required                  |
 | WIM file                 | USB content        | You capture (see CAPTURE-GUIDE.md) | Not in repo                          |
@@ -48,18 +50,18 @@ Not yet validated in this build: the content-sync share workflow (`10-Sync-Conte
 
 ## ADK Version
 
-**23H2 ADK (10.1.22631)** is the target for this project.
-ADK 10.1.25398.1 23H2 has also been tested successfully.
+**24H2-family ADK (10.1.26100.x)** is the target for 25H2-reference builds. Tested: **10.1.26100.2454** and **10.1.26100.9457 (September 2026)**; the .9457 build VM stood up on 25H2 and deployed a 25H2 client end-to-end (2026-12-29). .9457 is Microsoft's listed ADK for 25H2/26H2 targets and carries the WSIM CVE-2026-25166 fix. The October 2026 ADK (**10.1.28000.x**) is 26H1-scoped and does not list 25H2 support: never install it for 25H2 targets. ADK and WinPE add-on must be the same release.
 
-The ADK version determines the WinPE version, not the OS version being deployed. A WinPE built from the 23H2 ADK deploys any WIM without issue — ADK version and target OS do not need to match.
+The ADK version determines the WinPE version, not the OS version being deployed. ADK version and target OS do not need to match: the 23H2 ADK (10.1.22631 / 10.1.25398.1) built every image through the 23H2 era and remains known-good, but it is off Microsoft's 25H2 support matrix, ships a vulnerable WSIM, and its bcdboot predates the 25H2 image.
 
-- Stable, broadly documented, known-good with current Lenovo ThinkPad hardware
-- WinPE 23H2 fully supports PS 5.1, WMI, Windows Forms (via NetFX), DISM, and all required components
-- Does not require the build machine to run Windows 11 24H2
+- Build machine OS is decoupled from output: the ADK determines WinPE, the WIM determines the deployed OS. A 24H2 or a 25H2 build VM produces identical media.
+- The 26100.x WinPE is the same base WinPE as the December 2024 servicing, so 23H2-era hardware compatibility carries over. Rebuild media only if specific hardware fails to boot or loses NIC/storage under it.
+- The builder auto-detects the installed ADK root: a version bump needs no path edits.
+- `wmic` is absent on a 25H2 build host: harmless, no build-side script uses it.
 
-Rebuild on 24H2 ADK only if specific hardware fails to boot or loses NIC/storage under 23H2 WinPE.
+> **ADK Install:** Select "Deployment Tools" and "Windows Preinstallation Environment" only. Uncheck all other components. In the WinPE add-on, include amd64.
 
-> **ADK Install:** Select "Deployment Tools" and "Windows Preinstallation Environment" only. Uncheck all other components.
+Standing up a new build VM from scratch: see **BUILD-VM-SETUP.md** (validation gate after each step).
 
 ---
 
@@ -127,9 +129,20 @@ Only the **built-in Administrator** is used — no second local account ever exi
 
 ---
 
+## Virtualization Platforms
+
+- **VMware Workstation**: the primary tested platform; USB passthrough presents the whole deploy stick (both partitions) to the target VM.
+- **ESXi**: working; deploy media on a second virtual HDD. The 25H2 cutover validation (build VM and target) ran here, 2026-12-29.
+- **XCP-ng**: not working yet; host USB passthrough and a second virtual HDD both failed to present the `DeployData` volume to the guest.
+- **Proxmox**: untested; the second-virtual-HDD route should work in principle.
+
+---
+
 ## Reference Image Capture
 
 `CAPTURE-GUIDE.md` walks the full workflow for producing an `install.wim` if you don't already have one: clean Windows 11 install on a throwaway VM, account cleanup, optional baseline settings, sysprep, and capture via the `Build-CaptureUSB.ps1` output. It ends with a gate-by-gate verification checklist for the first deployment of a new WIM.
+
+**WIM provenance gate (added after the December 2026 stale-ISO incident):** never trust an ISO by filename. Before capturing, `dism /Get-WimInfo` the ISO's `sources\install.wim` and require build **26200.x** (25H2); Microsoft-authored WIMs carry full metadata. After capture, mount the WIM read-only and probe `Windows\System32\ntoskrnl.exe` FileVersion (22621=22H2, 22631=23H2, 26100=24H2, 26200=25H2) before staging: DiagnosticOSD capture WIMs carry thin metadata and show no Version lines in `/Get-WimInfo`, so the ntoskrnl probe is the only reliable version check.
 
 ---
 
@@ -164,14 +177,14 @@ Incremental content updates (scripts, drivers, WIM) are handled by `10-Sync-Cont
 ## Known Constraints & Warnings
 
 - **⚠ Build-box drive letters `F:` and `N:` must be free** when running either Build script — the USB partitioning assigns them by design. If another deployment/capture USB, an attached virtual disk, or a mapped drive holds either letter, diskpart fails mid-partition with *"The specified drive letter is not free to be assigned"* and leaves the stick half-built. Detach other deploy media / free the letters before building; recovery is just re-running after they're free.
-- **`wmic` is removed on Windows 11 24H2+** — the first-logon commands use it. The PowerShell swap is documented in-line in `40-Write-HostnameUnattend.ps1` for when the reference image moves past 23H2.
+- **`wmic` is removed on Windows 11 24H2+**: the first-logon commands no longer use it. The `Set-LocalUser` successor shipped 2026-12-29 and is proven on a deployed 25H2 box; the in-line comment in `40-Write-HostnameUnattend.ps1` records the history.
 
 ---
 
 ## Repo and Licensing
 
 - **License:** MIT — scripts and folder structure only
-- **Placeholders:** `Example.Domain` (use DNS form for the real value), `OU=...,DC=Example,DC=Domain`, `\\DiagOSD-Build.Example.Domain\OSD-NTFS$`, `H1234567`
+- **Placeholders:** `Example.Domain` (use DNS form for the real value), `OU=...,DC=Example,DC=Domain`, `\\DiagOSD-Build.Example.Domain\USB-Stage$`, `H1234567`
 - **Excluded from repo (`.gitignore`):** WIM files, expanded driver packs, deploy transcripts, any file containing real environment values
 
 ---
